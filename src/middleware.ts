@@ -1,0 +1,109 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createServerClient } from "@supabase/ssr";
+import { env, isSupabaseConfigured } from "@/lib/env";
+
+const PROTECTED_PREFIXES = [
+  "/dashboard",
+  "/borrow-lend",
+  "/my-listings",
+  "/my-requests",
+  "/services/new",
+  "/notifications",
+  "/profile",
+  "/complete-profile",
+  "/admin",
+];
+
+export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  if (!isSupabaseConfigured()) {
+    // Allow public pages; redirect protected paths cleanly when unconfigured
+    const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
+    if (isProtected) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      url.searchParams.set("error", "unconfigured");
+      return NextResponse.redirect(url);
+    }
+    return NextResponse.next();
+  }
+
+  let response = NextResponse.next({ request });
+
+  const supabase = createServerClient(env.supabaseUrl, env.supabaseAnonKey, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+        response = NextResponse.next({ request });
+        cookiesToSet.forEach(({ name, value, options }) =>
+          response.cookies.set(name, value, options)
+        );
+      },
+    },
+  });
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
+  const isAdminRoute = pathname.startsWith("/admin");
+
+  if (!user) {
+    if (isProtected) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      url.searchParams.set("next", pathname);
+      return NextResponse.redirect(url);
+    }
+    return response;
+  }
+
+  // Enforce email verification
+  if (!user.email_confirmed_at && isProtected) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/verify-email";
+    if (user.email) url.searchParams.set("email", user.email);
+    return NextResponse.redirect(url);
+  }
+
+  if (isProtected || pathname === "/login" || pathname === "/register") {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("id, role, status")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (profile?.status === "suspended") {
+      await supabase.auth.signOut();
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      url.searchParams.set("error", "suspended");
+      return NextResponse.redirect(url);
+    }
+
+    if (!profile && isProtected && !pathname.startsWith("/complete-profile")) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/complete-profile";
+      return NextResponse.redirect(url);
+    }
+
+    if (isAdminRoute && profile?.role !== "admin") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/dashboard";
+      return NextResponse.redirect(url);
+    }
+  }
+
+  return response;
+}
+
+export const config = {
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
+};
