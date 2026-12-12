@@ -1,0 +1,28 @@
+name: Process Campus Alerts Queue
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: process-campus-alerts
+  cancel-in-progress: false
+
+jobs:
+  trigger-process-alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger BORROWBUD process-alerts endpoint
+        env:
+          BORROWBUD_URL: ${{ secrets.BORROWBUD_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$BORROWBUD_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Missing BORROWBUD_URL or CRON_SECRET repository secret."
+            exit 1
+          fi
+          BASE_URL="${BORROWBUD_URL%/}"
+          curl -fsS --max-time 30 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${BASE_URL}/api/cron/process-alerts"
