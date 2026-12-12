@@ -102,10 +102,12 @@ export function Navbar({ user }: { user?: NavbarUser | null }) {
     try {
       if (isSupabaseConfigured()) {
         const supabase = createClient();
-        await supabase.auth.signOut();
+        await Promise.allSettled([
+          supabase.auth.signOut(),
+          fetch("/api/auth/logout", { method: "POST" }),
+        ]);
       }
-      router.push("/login");
-      router.refresh();
+      window.location.assign("/login");
     } finally {
       setSigningOut(false);
     }

@@ -37,12 +37,19 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
-  const { data: existingSrn } = await admin
+  const { data: existingSrn, error: srnError } = await admin
     .from("student_private")
     .select("student_id")
     .eq("srn", d.srn)
     .neq("student_id", user.id)
     .maybeSingle();
+
+  if (srnError) {
+    return NextResponse.json(
+      { error: srnError.message || "Failed to verify SRN uniqueness." },
+      { status: 500 }
+    );
+  }
 
   if (existingSrn) {
     return NextResponse.json(

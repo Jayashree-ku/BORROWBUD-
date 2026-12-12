@@ -3,10 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, CheckCheck, MessageSquare, Save } from "lucide-react";
 import { toast } from "sonner";
 import { GlassCard } from "@/components/ui/glass-card";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
 import { createClient } from "@/lib/supabase/client";
 import { formatRelativeDate } from "@/lib/utils";
@@ -21,16 +22,28 @@ export interface NotificationItem {
   created_at: string;
 }
 
+export interface AlertPreferencesState {
+  inAppAlertsEnabled: boolean;
+  inAppAlertsUpdatedAt: string | null;
+  whatsappOptIn: boolean;
+  whatsappConsentUpdatedAt: string | null;
+  whatsappProviderEnabled: boolean;
+}
+
 export function NotificationsClient({
   userId,
   initialItems,
+  initialPreferences,
 }: {
   userId: string;
   initialItems: NotificationItem[];
+  initialPreferences: AlertPreferencesState;
 }) {
   const router = useRouter();
   const [items, setItems] = React.useState(initialItems);
   const [busy, setBusy] = React.useState(false);
+  const [prefs, setPrefs] = React.useState(initialPreferences);
+  const [savingPrefs, setSavingPrefs] = React.useState(false);
 
   // Realtime live updates
   React.useEffect(() => {
@@ -90,6 +103,39 @@ export function NotificationsClient({
     }
   }
 
+  async function savePreferences() {
+    if (savingPrefs) return;
+    setSavingPrefs(true);
+    try {
+      const res = await fetch("/api/notifications/preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          inAppAlertsEnabled: prefs.inAppAlertsEnabled,
+          whatsappOptIn: prefs.whatsappOptIn,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Could not save alert preferences.");
+        return;
+      }
+      setPrefs({
+        inAppAlertsEnabled: data.inAppAlertsEnabled,
+        inAppAlertsUpdatedAt: data.inAppAlertsUpdatedAt,
+        whatsappOptIn: data.whatsappOptIn,
+        whatsappConsentUpdatedAt: data.whatsappConsentUpdatedAt,
+        whatsappProviderEnabled: data.whatsappProviderEnabled,
+      });
+      toast.success("Campus alert preferences updated.");
+      router.refresh();
+    } catch {
+      toast.error("Network error while saving preferences.");
+    } finally {
+      setSavingPrefs(false);
+    }
+  }
+
   const unread = items.filter((n) => !n.is_read).length;
 
   return (
@@ -108,6 +154,62 @@ export function NotificationsClient({
           </Button>
         )}
       </div>
+
+      <GlassCard className="space-y-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-[#F2F0E9]">
+              <MessageSquare className="h-4 w-4 text-[#B9F12F]" />
+              Campus Alert Preferences
+            </h2>
+            <p className="mt-0.5 text-xs text-[#F2F0E9]/65">
+              BORROWBUD is always the primary platform. WhatsApp is used only for one-way alerts linking back to BORROWBUD.
+            </p>
+          </div>
+          <Button variant="primary" size="sm" loading={savingPrefs} onClick={savePreferences}>
+            <Save className="h-3.5 w-3.5" />
+            Save Preferences
+          </Button>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border border-white/10 bg-white/4 p-3.5">
+            <Checkbox
+              label="In-app campus alerts"
+              checked={prefs.inAppAlertsEnabled}
+              onChange={(e) =>
+                setPrefs((p) => ({ ...p, inAppAlertsEnabled: e.target.checked }))
+              }
+            />
+            <p className="mt-1.5 pl-7 text-[11px] text-[#F2F0E9]/60">
+              Receive in-app notifications when peers post new borrowing requests or request statuses change.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-white/4 p-3.5">
+            <Checkbox
+              label="WhatsApp campus alerts (Opt-in)"
+              checked={prefs.whatsappOptIn}
+              onChange={(e) =>
+                setPrefs((p) => ({ ...p, whatsappOptIn: e.target.checked }))
+              }
+            />
+            <p className="mt-1.5 pl-7 text-[11px] text-[#F2F0E9]/60">
+              Receive one-way WhatsApp alerts with links to BORROWBUD when students post borrowing requests. Phone numbers are never shared publicly.
+            </p>
+            <p className="mt-1 pl-7 text-[11px] text-[#B9F12F]/80">
+              {prefs.whatsappOptIn
+                ? prefs.whatsappConsentUpdatedAt
+                  ? `Opted in (${formatRelativeDate(prefs.whatsappConsentUpdatedAt)})`
+                  : "Opt-in pending save"
+                : prefs.whatsappConsentUpdatedAt
+                  ? `Opted out (${formatRelativeDate(prefs.whatsappConsentUpdatedAt)})`
+                  : "Not opted in"}
+              {!prefs.whatsappProviderEnabled && " · WhatsApp delivery inactive until templates are enabled"}
+            </p>
+          </div>
+        </div>
+      </GlassCard>
 
       {items.length === 0 ? (
         <EmptyState

@@ -16,8 +16,9 @@ function VerifyEmailInner() {
   const [digits, setDigits] = React.useState<string[]>(["", "", "", "", "", ""]);
   const [submitting, setSubmitting] = React.useState(false);
   const [resending, setResending] = React.useState(false);
-  const [cooldown, setCooldown] = React.useState(0);
+  const [cooldown, setCooldown] = React.useState(() => (searchParams.get("sent") === "1" ? 60 : 0));
   const [errorMsg, setErrorMsg] = React.useState("");
+  const [alreadyVerified, setAlreadyVerified] = React.useState(false);
   const inputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
 
   React.useEffect(() => {
@@ -80,7 +81,9 @@ function VerifyEmailInner() {
 
   async function handleVerify(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg("");
+    setAlreadyVerified(false);
     const token = digits.join("");
     if (token.length !== 6) {
       setErrorMsg("Please enter all 6 digits of your verification code.");
@@ -100,6 +103,7 @@ function VerifyEmailInner() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.alreadyVerified) setAlreadyVerified(true);
         setErrorMsg(data.error || "Invalid or expired code.");
         toast.error(data.error || "Verification failed");
         return;
@@ -107,15 +111,19 @@ function VerifyEmailInner() {
       toast.success("Email verified! Welcome to BORROWBUD.");
       router.push(data.redirectTo || "/dashboard");
       router.refresh();
+    } catch {
+      setErrorMsg("Network error while verifying OTP. Please try again.");
+      toast.error("Network error while verifying OTP.");
     } finally {
       setSubmitting(false);
     }
   }
 
   async function handleResend() {
-    if (cooldown > 0 || !email.trim()) return;
+    if (resending || cooldown > 0 || !email.trim()) return;
     setResending(true);
     setErrorMsg("");
+    setAlreadyVerified(false);
     try {
       const res = await fetch("/api/auth/otp", {
         method: "POST",
@@ -124,12 +132,16 @@ function VerifyEmailInner() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.alreadyVerified) setAlreadyVerified(true);
         setErrorMsg(data.error || "Could not resend OTP.");
         toast.error(data.error || "Resend failed");
         return;
       }
-      toast.success("Fresh 6-digit OTP sent to your inbox.");
+      toast.success(data.message || "Fresh 6-digit OTP sent to your inbox.");
       setCooldown(60);
+    } catch {
+      setErrorMsg("Network error while resending OTP. Please try again.");
+      toast.error("Network error while resending OTP.");
     } finally {
       setResending(false);
     }
@@ -181,14 +193,22 @@ function VerifyEmailInner() {
         </div>
 
         {errorMsg && (
-          <p role="alert" aria-live="polite" className="text-xs text-red-300">
-            {errorMsg}
-          </p>
+          <div role="alert" aria-live="polite" className="space-y-2 text-xs text-red-300">
+            <p>{errorMsg}</p>
+            {alreadyVerified && (
+              <Link
+                href="/login"
+                className="inline-block font-semibold text-[#B9F12F] underline underline-offset-4"
+              >
+                Go to Login →
+              </Link>
+            )}
+          </div>
         )}
 
         <Button type="submit" size="lg" className="w-full" loading={submitting}>
-          Verify &amp; Continue
-          <ArrowRight className="h-4 w-4" />
+          {submitting ? "Verifying code..." : "Verify & Continue"}
+          {!submitting && <ArrowRight className="h-4 w-4" />}
         </Button>
       </form>
 
@@ -197,12 +217,16 @@ function VerifyEmailInner() {
           type="button"
           variant="ghost"
           size="sm"
-          disabled={cooldown > 0 || !email.trim()}
+          disabled={cooldown > 0 || submitting || !email.trim()}
           loading={resending}
           onClick={handleResend}
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          {cooldown > 0 ? `Resend OTP in ${cooldown}s` : "Resend OTP"}
+          {resending
+            ? "Sending code..."
+            : cooldown > 0
+              ? `Resend OTP in ${cooldown}s`
+              : "Resend OTP"}
         </Button>
         <Link href="/login" className="text-[#F2F0E9]/70 hover:text-[#B9F12F]">
           Back to Login

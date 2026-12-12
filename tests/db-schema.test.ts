@@ -183,6 +183,14 @@ describe("Milestone 2 & 6 & 9: PostgreSQL Schema, RPCs, Triggers, and RLS", () =
     // Switch to Alice
     await setAuthUser(db, ALICE);
 
+    // Alice CAN read her own student_private row
+    const alicesPrivate = await db.query<{ srn: string }>(
+      `select srn from student_private where student_id = $1`,
+      [ALICE]
+    );
+    expect(alicesPrivate.rows).toHaveLength(1);
+    expect(alicesPrivate.rows[0].srn).toBe("SNPSU23CS001");
+
     // Alice cannot see Bob's student_private row
     const bobsPrivate = await db.query(
       `select * from student_private where student_id = $1`,
@@ -212,6 +220,10 @@ describe("Milestone 2 & 6 & 9: PostgreSQL Schema, RPCs, Triggers, and RLS", () =
     await expect(
       db.query(`update transactions set status = 'completed'`)
     ).rejects.toThrow(/permission denied/i);
+
+    // Anon cannot read student_private at all
+    await db.exec(`reset role; set role anon;`);
+    await expect(db.query(`select * from student_private`)).rejects.toThrow(/permission denied/i);
 
     await db.close();
   });

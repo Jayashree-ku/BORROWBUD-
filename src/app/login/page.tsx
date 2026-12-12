@@ -7,12 +7,17 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; message?: string }>;
 }) {
   const [branches, params] = await Promise.all([getBranches(), searchParams]);
   return (
     <AuthShell>
-      <AuthForms defaultTab="login" branches={branches} bannerError={params.error} />
+      <AuthForms
+        defaultTab="login"
+        branches={branches}
+        bannerError={params.error}
+        bannerMessage={params.message}
+      />
     </AuthShell>
   );
 }

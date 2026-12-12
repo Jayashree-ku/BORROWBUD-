@@ -64,7 +64,10 @@ export async function POST(request: Request) {
 
   try {
     const admin = createAdminClient();
-    const [{ data: existingSrn }, { data: existingEmail }] = await Promise.all([
+    const [
+      { data: existingSrn, error: srnError },
+      { data: existingEmail, error: emailError },
+    ] = await Promise.all([
       admin.from("student_private").select("student_id").eq("srn", data.srn).maybeSingle(),
       admin
         .from("profiles")
@@ -72,6 +75,13 @@ export async function POST(request: Request) {
         .eq("personal_email", data.personalEmail)
         .maybeSingle(),
     ]);
+
+    if (srnError || emailError) {
+      return NextResponse.json(
+        { error: srnError?.message || emailError?.message || "Database check failed." },
+        { status: 500 }
+      );
+    }
 
     if (existingSrn) {
       return NextResponse.json(
@@ -94,7 +104,6 @@ export async function POST(request: Request) {
       email: data.personalEmail,
       password: data.password,
       options: {
-        emailRedirectTo: `${env.siteUrl}/auth/callback`,
         data: {
           full_name: data.fullName,
           personal_email: data.personalEmail,
@@ -110,7 +119,33 @@ export async function POST(request: Request) {
     });
 
     if (signUpError) {
-      return NextResponse.json({ error: signUpError.message }, { status: 400 });
+      if (signUpError.status === 429) {
+        return NextResponse.json(
+          { error: "Too many signup or verification email requests. Please wait a minute and try again." },
+          { status: 429 }
+        );
+      }
+      if (signUpError.status && signUpError.status >= 500) {
+        return NextResponse.json(
+          {
+            error:
+              "Verification email delivery is taking longer than expected. Please wait a moment and check your inbox, or try Resend OTP.",
+          },
+          { status: 504 }
+        );
+      }
+      return NextResponse.json({ error: signUpError.message }, { status: signUpError.status || 400 });
+    }
+
+    // Supabase returns an empty identities array instead of an error when email is already registered & confirmed
+    if (authData.user && Array.isArray(authData.user.identities) && authData.user.identities.length === 0) {
+      return NextResponse.json(
+        {
+          error: "An account with this personal email already exists. Please sign in instead.",
+          fieldErrors: { personalEmail: ["Email already registered"] },
+        },
+        { status: 409 }
+      );
     }
 
     return NextResponse.json({

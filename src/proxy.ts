@@ -14,13 +14,15 @@ const PROTECTED_PREFIXES = [
   "/admin",
 ];
 
-export async function middleware(request: NextRequest) {
+const AUTH_PAGES = new Set(["/login", "/register"]);
+
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
+  const isAuthPage = AUTH_PAGES.has(pathname);
 
   if (!isSupabaseConfigured()) {
-    // Allow public pages; redirect protected paths cleanly when unconfigured
-    const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
-    if (isProtected) {
+    if (pathname === "/" || isProtected) {
       const url = request.nextUrl.clone();
       url.pathname = "/login";
       url.searchParams.set("error", "unconfigured");
@@ -50,10 +52,14 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
   const isAdminRoute = pathname.startsWith("/admin");
 
   if (!user) {
+    if (pathname === "/") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      return NextResponse.redirect(url);
+    }
     if (isProtected) {
       const url = request.nextUrl.clone();
       url.pathname = "/login";
@@ -64,14 +70,14 @@ export async function middleware(request: NextRequest) {
   }
 
   // Enforce email verification
-  if (!user.email_confirmed_at && isProtected) {
+  if (!user.email_confirmed_at && (isProtected || pathname === "/")) {
     const url = request.nextUrl.clone();
     url.pathname = "/verify-email";
     if (user.email) url.searchParams.set("email", user.email);
     return NextResponse.redirect(url);
   }
 
-  if (isProtected || pathname === "/login" || pathname === "/register") {
+  if (isProtected || isAuthPage || pathname === "/") {
     const { data: profile } = await supabase
       .from("profiles")
       .select("id, role, status")
@@ -86,13 +92,23 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    if (!profile && isProtected && !pathname.startsWith("/complete-profile")) {
+    if (!profile) {
+      if ((isProtected && !pathname.startsWith("/complete-profile")) || isAuthPage || pathname === "/") {
+        const url = request.nextUrl.clone();
+        url.pathname = "/complete-profile";
+        return NextResponse.redirect(url);
+      }
+      return response;
+    }
+
+    // Authenticated & profile-complete users go straight to dashboard instead of re-authenticating
+    if (pathname === "/" || isAuthPage || pathname.startsWith("/complete-profile")) {
       const url = request.nextUrl.clone();
-      url.pathname = "/complete-profile";
+      url.pathname = "/dashboard";
       return NextResponse.redirect(url);
     }
 
-    if (isAdminRoute && profile?.role !== "admin") {
+    if (isAdminRoute && profile.role !== "admin") {
       const url = request.nextUrl.clone();
       url.pathname = "/dashboard";
       return NextResponse.redirect(url);

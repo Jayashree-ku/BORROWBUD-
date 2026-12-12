@@ -47,15 +47,28 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
+    if (error.status === 429) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Please wait a moment and try again." },
+        { status: 429 }
+      );
+    }
     return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
   }
 
   if (data.user) {
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("id, status, role")
       .eq("id", data.user.id)
       .maybeSingle();
+
+    if (profileError) {
+      return NextResponse.json(
+        { error: profileError.message || "Failed to load student profile." },
+        { status: 500 }
+      );
+    }
 
     if (profile?.status === "suspended") {
       await supabase.auth.signOut();
