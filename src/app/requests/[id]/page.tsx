@@ -1,0 +1,236 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft, ArrowRight, Calendar, CheckCircle2, Info, Package, XCircle } from "lucide-react";
+import { Navbar } from "@/components/layout/navbar";
+import { Footer } from "@/components/layout/footer";
+import { GlassCard } from "@/components/ui/glass-card";
+import { StatusPill } from "@/components/ui/status-pill";
+import { Avatar } from "@/components/ui/avatar";
+import { buttonVariants } from "@/components/ui/button";
+import { requireVerifiedStudent } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getNavbarUser } from "@/lib/queries/public";
+import { formatRelativeDate } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function BorrowRequestDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  if (!UUID_RE.test(id)) notFound();
+
+  const [{ userId }, navUser] = await Promise.all([
+    requireVerifiedStudent(),
+    getNavbarUser(),
+  ]);
+
+  const admin = createAdminClient();
+  const { data: reqRow } = await admin
+    .from("borrow_requests")
+    .select(
+      `
+      id, status, message, requested_days, created_at, responded_at, resource_id, requester_id,
+      resources(id, title, description, condition, sharing_type, status, owner_id, categories(name))
+      `
+    )
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!reqRow) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <Navbar user={navUser} />
+        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
+          <GlassCard className="space-y-4 text-center">
+            <XCircle className="mx-auto h-10 w-10 text-amber-300" />
+            <h1 className="text-2xl font-extrabold text-[#F2F0E9]">Request Unavailable</h1>
+            <p className="text-sm text-[#F2F0E9]/70">
+              This borrowing request does not exist or has been removed.
+            </p>
+            <div>
+              <Link href="/explore" className={buttonVariants({ variant: "primary", size: "md" })}>
+                Explore Campus Resources
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </GlassCard>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  const resource = Array.isArray(reqRow.resources) ? reqRow.resources[0] : reqRow.resources;
+  const category = resource
+    ? Array.isArray(resource.categories)
+      ? resource.categories[0]
+      : resource.categories
+    : null;
+
+  // Fetch safe public profile only (never SRN, phone, or email)
+  const { data: requester } = await admin
+    .from("public_profiles")
+    .select("id, full_name, branch_code, academic_year, avatar_url")
+    .eq("id", reqRow.requester_id)
+    .maybeSingle();
+
+  const isOwner = resource?.owner_id === userId;
+  const isRequester = reqRow.requester_id === userId;
+  const isPending = reqRow.status === "pending";
+  const isResourceAvailable = resource?.status === "available";
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Navbar user={navUser} />
+
+      <main className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <div>
+          <Link href="/explore" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            <ArrowLeft className="h-4 w-4" />
+            Back to Explore
+          </Link>
+        </div>
+
+        <GlassCard className="space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#B9F12F]">
+                Campus Borrowing Request
+              </p>
+              <h1 className="text-2xl font-extrabold text-[#F2F0E9]">
+                {resource?.title ?? "Requested Resource"}
+              </h1>
+              {category?.name && (
+                <p className="text-xs text-[#F2F0E9]/60">{category.name}</p>
+              )}
+            </div>
+            <StatusPill status={reqRow.status} />
+          </div>
+
+          {!isPending && (
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 text-xs text-amber-100">
+              {reqRow.status === "accepted" ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#B9F12F]" />
+              ) : (
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              )}
+              <p>
+                {reqRow.status === "cancelled" &&
+                  "This borrowing request was cancelled by the requester and is no longer active."}
+                {reqRow.status === "accepted" &&
+                  "This borrowing request has already been accepted."}
+                {reqRow.status === "rejected" &&
+                  "This borrowing request was declined or closed."}
+              </p>
+            </div>
+          )}
+
+          {isPending && !isResourceAvailable && (
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 text-xs text-amber-100">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <p>The associated resource listing is no longer available.</p>
+            </div>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-2xl border border-white/10 bg-white/4 p-4">
+              <p className="text-xs font-semibold text-[#F2F0E9]/60">Requested By</p>
+              <div className="mt-2 flex items-center gap-3">
+                <Avatar
+                  name={requester?.full_name ?? "Student"}
+                  src={requester?.avatar_url}
+                  size="sm"
+                />
+                <div>
+                  <p className="text-sm font-bold text-[#F2F0E9]">
+                    {requester?.full_name ?? "Verified Student"}
+                  </p>
+                  {requester?.branch_code && (
+                    <p className="text-xs text-[#F2F0E9]/65">
+                      {requester.branch_code} · Year {requester.academic_year}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-white/4 p-4 space-y-2">
+              <p className="text-xs font-semibold text-[#F2F0E9]/60">Request Details</p>
+              <div className="flex items-center gap-2 text-xs text-[#F2F0E9]/85">
+                <Calendar className="h-3.5 w-3.5 text-[#B9F12F]" />
+                <span>
+                  {reqRow.requested_days
+                    ? `Requested for ${reqRow.requested_days} day(s)`
+                    : "Standard handover"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-xs text-[#F2F0E9]/65">
+                <Package className="h-3.5 w-3.5 text-[#B9F12F]" />
+                <span>Posted {formatRelativeDate(reqRow.created_at)}</span>
+              </div>
+            </div>
+          </div>
+
+          {reqRow.message && (
+            <div className="rounded-2xl border border-white/10 bg-white/4 p-4">
+              <p className="text-xs font-semibold text-[#F2F0E9]/60">Requester Note</p>
+              <p className="mt-1 text-sm text-[#F2F0E9]/85">{reqRow.message}</p>
+            </div>
+          )}
+
+          {resource?.description && (
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[#F2F0E9]/60">Resource Description</p>
+              <p className="text-sm leading-relaxed text-[#F2F0E9]/80">{resource.description}</p>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-4">
+            {isOwner && isPending && (
+              <Link
+                href="/my-requests?tab=received"
+                className={buttonVariants({ variant: "primary", size: "md" })}
+              >
+                Review in My Requests
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            )}
+            {isRequester && (
+              <Link
+                href="/my-requests?tab=sent"
+                className={buttonVariants({ variant: "primary", size: "md" })}
+              >
+                Manage My Request
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            )}
+            {resource && (
+              <Link
+                href={`/resources/${resource.id}`}
+                className={buttonVariants({ variant: isOwner || isRequester ? "outline" : "primary", size: "md" })}
+              >
+                View Resource Listing
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            )}
+            {!isOwner && !isRequester && isPending && (
+              <Link
+                href="/my-listings/new"
+                className={buttonVariants({ variant: "outline", size: "md" })}
+              >
+                List This Resource on BORROWBUD
+              </Link>
+            )}
+          </div>
+        </GlassCard>
+      </main>
+
+      <Footer />
+    </div>
+  );
+}

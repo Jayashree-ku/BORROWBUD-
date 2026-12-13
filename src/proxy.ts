@@ -7,6 +7,7 @@ const PROTECTED_PREFIXES = [
   "/borrow-lend",
   "/my-listings",
   "/my-requests",
+  "/requests",
   "/services/new",
   "/notifications",
   "/profile",

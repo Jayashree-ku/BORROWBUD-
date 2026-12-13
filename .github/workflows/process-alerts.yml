@@ -1,8 +1,9 @@
-name: Process Campus Alerts Queue
+name: Campus Alerts Backup & Recovery
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    # Backup/recovery cadence: primary delivery is event-driven via Supabase Database Webhook
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 concurrency:
