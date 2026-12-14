@@ -10,8 +10,16 @@ export interface WhatsAppTemplatePayload {
   templateName: string;
   languageCode: string;
   bodyParams: string[];
-  /** Relative BORROWBUD path appended to the template CTA URL button, e.g. "resources/<uuid>" */
+  /** Relative BORROWBUD path appended to the template CTA URL button, e.g. "requests/<uuid>" */
   buttonUrlSuffix?: string;
+  /** Optional Quick Reply button payloads in index order (e.g. INTERESTED:<id>, NOT_INTERESTED:<id>) */
+  quickReplyPayloads?: string[];
+}
+
+export interface WhatsAppInteractiveButtonsPayload {
+  toPhone: string;
+  bodyText: string;
+  buttons: Array<{ id: string; title: string }>;
 }
 
 export interface WhatsAppSendResult {
@@ -25,6 +33,7 @@ export interface WhatsAppProvider {
   isConfigured(): boolean;
   getTemplateConfig(): { name: string; languageCode: string };
   sendTemplateMessage(payload: WhatsAppTemplatePayload): Promise<WhatsAppSendResult>;
+  sendInteractiveButtons(payload: WhatsAppInteractiveButtonsPayload): Promise<WhatsAppSendResult>;
 }
 
 function normalizeE164Digits(raw: string): string {
@@ -101,6 +110,18 @@ export class WhatsAppCloudProvider implements WhatsAppProvider {
       });
     }
 
+    if (payload.quickReplyPayloads?.length) {
+      const startIndex = payload.buttonUrlSuffix ? 1 : 0;
+      payload.quickReplyPayloads.forEach((btnPayload, i) => {
+        components.push({
+          type: "button",
+          sub_type: "quick_reply",
+          index: String(startIndex + i),
+          parameters: [{ type: "payload", payload: btnPayload }],
+        });
+      });
+    }
+
     try {
       const res = await fetch(
         `https://graph.facebook.com/v21.0/${encodeURIComponent(this.phoneNumberId)}/messages`,
@@ -141,6 +162,71 @@ export class WhatsAppCloudProvider implements WhatsAppProvider {
         ok: true,
         messageId: json?.messages?.[0]?.id,
       };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "WhatsApp Cloud API network error",
+        retryable: true,
+      };
+    }
+  }
+
+  async sendInteractiveButtons(payload: WhatsAppInteractiveButtonsPayload): Promise<WhatsAppSendResult> {
+    if (!this.isConfigured()) {
+      return {
+        ok: false,
+        error: "WhatsApp provider disabled: credentials or approved template not configured.",
+        retryable: false,
+      };
+    }
+
+    const to = normalizeE164Digits(payload.toPhone);
+    if (to.length < 10) {
+      return { ok: false, error: "Invalid recipient phone number format.", retryable: false };
+    }
+
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(this.phoneNumberId)}/messages`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${this.accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to,
+            type: "interactive",
+            interactive: {
+              type: "button",
+              body: { text: payload.bodyText },
+              action: {
+                buttons: payload.buttons.slice(0, 3).map((b) => ({
+                  type: "reply",
+                  reply: { id: b.id, title: b.title.slice(0, 20) },
+                })),
+              },
+            },
+          }),
+        }
+      );
+
+      const json = (await res.json().catch(() => null)) as
+        | { messages?: Array<{ id?: string }>; error?: { message?: string } }
+        | null;
+
+      if (!res.ok) {
+        const retryable = res.status === 429 || res.status >= 500;
+        return {
+          ok: false,
+          error: json?.error?.message || `WhatsApp Cloud API error (${res.status})`,
+          retryable,
+        };
+      }
+
+      return { ok: true, messageId: json?.messages?.[0]?.id };
     } catch (err) {
       return {
         ok: false,

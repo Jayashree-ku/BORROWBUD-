@@ -390,12 +390,19 @@ export async function processBroadcastQueue(options: {
       }
 
       const tpl = provider.getTemplateConfig();
+      const requestIdMatch = /^\/requests\/([0-9a-f-]{36})$/i.exec(d.link);
+      const quickReplyPayloads =
+        requestIdMatch && process.env.WHATSAPP_TEMPLATE_HAS_QUICK_REPLIES === "true"
+          ? [`INTERESTED:${requestIdMatch[1]}`, `NOT_INTERESTED:${requestIdMatch[1]}`]
+          : undefined;
+
       const res = await provider.sendTemplateMessage({
         toPhone: priv.contact_number,
         templateName: tpl.name,
         languageCode: tpl.languageCode,
         bodyParams: [d.title, d.body],
         buttonUrlSuffix: d.link,
+        quickReplyPayloads,
       });
 
       if (res.ok) {

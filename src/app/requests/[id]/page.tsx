@@ -9,8 +9,13 @@ import { Avatar } from "@/components/ui/avatar";
 import { buttonVariants } from "@/components/ui/button";
 import { requireVerifiedStudent } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getNavbarUser } from "@/lib/queries/public";
 import { formatRelativeDate } from "@/lib/utils";
+import {
+  RequestLenderPanel,
+  type InterestedLenderItem,
+} from "@/components/requests/request-lender-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +88,64 @@ export default async function BorrowRequestDetailPage({
   const isRequester = reqRow.requester_id === userId;
   const isPending = reqRow.status === "pending";
   const isResourceAvailable = resource?.status === "available";
+
+  // Fetch interested lenders (for borrower) or own response (for peer lender)
+  let interestedLenders: InterestedLenderItem[] = [];
+  let myResponse: {
+    response: "interested" | "not_interested";
+    selectionStatus: "pending" | "selected" | "declined";
+    contactShareConsent: boolean | null;
+  } | null = null;
+  let revealedContactNumber: string | null = null;
+
+  if (isRequester) {
+    const { data: rawResponses } = await admin
+      .from("request_lender_responses")
+      .select(
+        "responder_id, source, selection_status, contact_share_consent, responder:public_profiles!request_lender_responses_responder_id_fkey(full_name, branch_code, academic_year, avatar_url)"
+      )
+      .eq("request_id", reqRow.id)
+      .eq("response", "interested")
+      .order("created_at", { ascending: true });
+
+    interestedLenders = (rawResponses ?? []).map((row) => {
+      const p = Array.isArray(row.responder) ? row.responder[0] : row.responder;
+      return {
+        responderId: row.responder_id,
+        fullName: p?.full_name ?? "Verified Student",
+        branchCode: p?.branch_code ?? "—",
+        academicYear: p?.academic_year ?? 1,
+        avatarUrl: p?.avatar_url ?? null,
+        source: row.source,
+        selectionStatus: row.selection_status as "pending" | "selected" | "declined",
+        contactShareConsent: row.contact_share_consent,
+      };
+    });
+
+    if (interestedLenders.some((l) => l.selectionStatus === "selected" && l.contactShareConsent === true)) {
+      const supabase = await createServerSupabaseClient();
+      const { data: contactRows } = await supabase.rpc("get_selected_lender_contact", {
+        p_request_id: reqRow.id,
+      });
+      const first = Array.isArray(contactRows) ? contactRows[0] : contactRows;
+      revealedContactNumber = first?.contact_number ?? null;
+    }
+  } else {
+    const { data: ownResp } = await admin
+      .from("request_lender_responses")
+      .select("response, selection_status, contact_share_consent")
+      .eq("request_id", reqRow.id)
+      .eq("responder_id", userId)
+      .maybeSingle();
+
+    if (ownResp) {
+      myResponse = {
+        response: ownResp.response as "interested" | "not_interested",
+        selectionStatus: ownResp.selection_status as "pending" | "selected" | "declined",
+        contactShareConsent: ownResp.contact_share_consent,
+      };
+    }
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -228,6 +291,16 @@ export default async function BorrowRequestDetailPage({
             )}
           </div>
         </GlassCard>
+
+        <RequestLenderPanel
+          requestId={reqRow.id}
+          userId={userId}
+          isRequester={isRequester}
+          isPending={isPending}
+          interestedLenders={interestedLenders}
+          myResponse={myResponse}
+          revealedContactNumber={revealedContactNumber}
+        />
       </main>
 
       <Footer />
