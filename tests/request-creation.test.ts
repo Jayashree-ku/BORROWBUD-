@@ -214,4 +214,125 @@ describe("Borrower Request Creation & /campus-requests Workflow", () => {
 
     await db.close();
   });
+
+  it("renders /requests/[id] for a pending non-catalog request (resource_id = NULL) using explicit FK disambiguation", async () => {
+    const selectedColumns: string[] = [];
+
+    vi.doMock("next/navigation", () => ({
+      notFound: () => {
+        throw new Error("NEXT_NOT_FOUND");
+      },
+      redirect: (url: string) => {
+        throw new Error(`NEXT_REDIRECT:${url}`);
+      },
+    }));
+    vi.doMock("@/lib/auth", () => ({
+      requireVerifiedStudent: async () => ({
+        userId: USER_ID,
+        emailConfirmedAt: "2026-12-01T00:00:00Z",
+        profile: { full_name: "Borrower One", branch_code: "CSE", academic_year: 2 },
+      }),
+    }));
+    vi.doMock("@/lib/queries/public", () => ({
+      getNavbarUser: async () => null,
+    }));
+    vi.doMock("@/components/layout/navbar", () => ({
+      Navbar: () => null,
+    }));
+    vi.doMock("@/components/layout/footer", () => ({
+      Footer: () => null,
+    }));
+    vi.doMock("@/components/requests/request-lender-panel", () => ({
+      RequestLenderPanel: () => null,
+    }));
+    vi.doMock("@/lib/supabase/admin", () => ({
+      createAdminClient: () => ({
+        from: (table: string) => {
+          if (table === "borrow_requests") {
+            return {
+              select: (cols: string) => {
+                selectedColumns.push(cols);
+                return {
+                  eq: () => ({
+                    maybeSingle: async () => ({
+                      data: {
+                        id: REQUEST_ID,
+                        status: "pending",
+                        message: "Reason: COMPLETING NOTES",
+                        requested_days: 7,
+                        created_at: "2026-12-17T19:14:38.470428+00:00",
+                        responded_at: null,
+                        resource_id: null,
+                        requester_id: USER_ID,
+                        requested_title: "CN TEXTBOOK",
+                        category_id: 1,
+                        description: "COMPLETING NOTES",
+                        reason: "COMPLETING NOTES",
+                        required_date: "2026-12-24",
+                        category: { name: "Textbooks" },
+                        resources: null,
+                      },
+                      error: null,
+                    }),
+                  }),
+                };
+              },
+            };
+          }
+          if (table === "public_profiles") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: {
+                      id: USER_ID,
+                      full_name: "Borrower One",
+                      branch_code: "CSE",
+                      academic_year: 2,
+                      avatar_url: null,
+                    },
+                    error: null,
+                  }),
+                }),
+              }),
+            };
+          }
+          if (table === "request_lender_responses") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    order: async () => ({ data: [], error: null }),
+                  }),
+                }),
+              }),
+            };
+          }
+          throw new Error(`Unexpected table ${table}`);
+        },
+      }),
+    }));
+
+    vi.resetModules();
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { default: BorrowRequestDetailPage } = await import("@/app/requests/[id]/page");
+
+    const element = await BorrowRequestDetailPage({
+      params: Promise.resolve({ id: REQUEST_ID }),
+    });
+    const html = renderToStaticMarkup(element);
+
+    expect(selectedColumns[0]).toContain("resources!borrow_requests_resource_id_fkey");
+    expect(html).toContain("CN TEXTBOOK");
+    expect(html).toContain("Textbooks");
+    expect(html).not.toContain("Request Unavailable");
+
+    vi.doUnmock("next/navigation");
+    vi.doUnmock("@/lib/auth");
+    vi.doUnmock("@/lib/queries/public");
+    vi.doUnmock("@/components/layout/navbar");
+    vi.doUnmock("@/components/layout/footer");
+    vi.doUnmock("@/components/requests/request-lender-panel");
+    vi.doUnmock("@/lib/supabase/admin");
+  });
 });

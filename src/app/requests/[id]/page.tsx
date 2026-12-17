@@ -35,18 +35,25 @@ export default async function BorrowRequestDetailPage({
   ]);
 
   const admin = createAdminClient();
-  const { data: reqRow } = await admin
+  const { data: reqRow, error: reqError } = await admin
     .from("borrow_requests")
     .select(
       `
       id, status, message, requested_days, created_at, responded_at, resource_id, requester_id,
       requested_title, category_id, description, reason, required_date,
       category:categories(name),
-      resources(id, title, description, condition, sharing_type, status, owner_id, categories(name))
+      resources:resources!borrow_requests_resource_id_fkey(id, title, description, condition, sharing_type, status, owner_id, categories(name))
       `
     )
     .eq("id", id)
     .maybeSingle();
+
+  if (reqError) {
+    console.error("[request-detail] Failed to load borrow_request", {
+      requestId: id,
+      error: reqError.message,
+    });
+  }
 
   if (!reqRow) {
     return (

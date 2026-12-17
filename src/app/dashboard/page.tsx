@@ -61,7 +61,7 @@ export default async function DashboardPage() {
       .limit(5),
     supabase
       .from("borrow_requests")
-      .select("id, status, requested_title, requested_days, created_at, resources(title)")
+      .select("id, status, requested_title, requested_days, created_at, resources:resources!borrow_requests_resource_id_fkey(title)")
       .eq("requester_id", userId)
       .order("created_at", { ascending: false })
       .limit(5),

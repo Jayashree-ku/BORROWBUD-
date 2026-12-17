@@ -25,7 +25,7 @@ export default async function CampusRequestsPage() {
       id, resource_id, requester_id, requested_title, category_id, description, reason, required_date,
       message, requested_days, status, created_at,
       category:categories(name),
-      resources(id, title, description, categories(name)),
+      resources:resources!borrow_requests_resource_id_fkey(id, title, description, categories(name)),
       requester:public_profiles!borrow_requests_requester_id_fkey(full_name, branch_code, academic_year, avatar_url)
       `
     )
