@@ -17,7 +17,7 @@ export async function sendOptedInStudentTemplate(options: {
   provider?: WhatsAppProvider;
 }): Promise<boolean> {
   const provider = options.provider ?? createWhatsAppProvider();
-  if (!provider.isConfigured()) {
+  if (!provider.isBaseConfigured()) {
     return false;
   }
 

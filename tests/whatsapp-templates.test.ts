@@ -89,6 +89,67 @@ describe("Approved WhatsApp Templates Integration", () => {
     });
   });
 
+  it("unblocks the three ACTIVE templates when borrow_request_alert is pending/unset, while skipping borrow_request_alert", async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ messages: [{ id: "wamid.ok.1" }] }), { status: 200 })
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    // Case A: WHATSAPP_ALERT_TEMPLATE_NAME is unset
+    const providerNoBroadcast = new WhatsAppCloudProvider({
+      enabled: true,
+      phoneNumberId: "123456",
+      accessToken: "test-token",
+      templateName: "",
+      languageCode: "en",
+    });
+    expect(providerNoBroadcast.isBaseConfigured()).toBe(true);
+    expect(providerNoBroadcast.isConfigured()).toBe(false);
+
+    const activeRes = await providerNoBroadcast.sendTemplateMessage({
+      toPhone: "+919800000103",
+      templateName: "borrowbud_coordination_update",
+      languageCode: "en",
+      bodyParams: [],
+    });
+    expect(activeRes.ok).toBe(true);
+
+    // Case B: WHATSAPP_ALERT_TEMPLATE_NAME is 'borrow_request_alert' (IN REVIEW)
+    const providerPendingBroadcast = new WhatsAppCloudProvider({
+      enabled: true,
+      phoneNumberId: "123456",
+      accessToken: "test-token",
+      templateName: "borrow_request_alert",
+      languageCode: "en",
+    });
+    expect(providerPendingBroadcast.isBaseConfigured()).toBe(true);
+    expect(providerPendingBroadcast.isConfigured()).toBe(false);
+
+    const pendingRes = await providerPendingBroadcast.sendTemplateMessage({
+      toPhone: "+919800000103",
+      templateName: "borrow_request_alert",
+      languageCode: "en",
+      bodyParams: ["Title", "Body"],
+    });
+    expect(pendingRes.ok).toBe(false);
+    expect(pendingRes.retryable).toBe(false);
+
+    // All three ACTIVE templates still succeed
+    for (const tpl of [
+      "borrowbud_not_interested",
+      "borrowbud_contact_consent",
+      "borrowbud_coordination_update",
+    ]) {
+      const res = await providerPendingBroadcast.sendTemplateMessage({
+        toPhone: "+919800000103",
+        templateName: tpl,
+        languageCode: "en",
+        bodyParams: [],
+      });
+      expect(res.ok).toBe(true);
+    }
+  });
+
   it("sends borrowbud_not_interested once on NOT_INTERESTED and prevents duplicate acknowledgements", async () => {
     vi.stubEnv("META_APP_SECRET", "meta-app-secret-123");
 
@@ -99,6 +160,7 @@ describe("Approved WhatsApp Templates Integration", () => {
     vi.doMock("@/lib/env", () => ({ isSupabaseConfigured: () => true }));
     vi.doMock("@/lib/alerts/whatsapp-provider", () => ({
       createWhatsAppProvider: () => ({
+        isBaseConfigured: () => true,
         isConfigured: () => true,
         getTemplateConfig: () => ({ name: "borrow_request_alert", languageCode: "en" }),
         sendTemplateMessage: async (p: { templateName: string; toPhone: string }) => {
@@ -264,6 +326,7 @@ describe("Approved WhatsApp Templates Integration", () => {
     }));
     vi.doMock("@/lib/alerts/whatsapp-provider", () => ({
       createWhatsAppProvider: () => ({
+        isBaseConfigured: () => true,
         isConfigured: () => true,
         getTemplateConfig: () => ({ name: "borrow_request_alert", languageCode: "en" }),
         sendTemplateMessage: async (p: Record<string, unknown>) => {
@@ -469,6 +532,7 @@ describe("Approved WhatsApp Templates Integration", () => {
     vi.doMock("@/lib/env", () => ({ isSupabaseConfigured: () => true }));
     vi.doMock("@/lib/alerts/whatsapp-provider", () => ({
       createWhatsAppProvider: () => ({
+        isBaseConfigured: () => true,
         isConfigured: () => true,
         getTemplateConfig: () => ({ name: "borrow_request_alert", languageCode: "en" }),
         sendTemplateMessage: async (p: { templateName: string; toPhone: string }) => {

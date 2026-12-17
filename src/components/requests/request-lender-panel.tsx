@@ -2,13 +2,23 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Lock, Phone, ShieldCheck, ThumbsDown, ThumbsUp, UserCheck } from "lucide-react";
+import { Calendar, CheckCircle2, Clock, Lock, MapPin, Phone, ShieldCheck, ThumbsDown, ThumbsUp, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { GlassCard } from "@/components/ui/glass-card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Avatar } from "@/components/ui/avatar";
 import { createClient } from "@/lib/supabase/client";
+
+export interface HandoverScheduleItem {
+  requestId: string;
+  proposedDate: string;
+  proposedTime: string;
+  meetingLocation: string;
+  notes: string | null;
+  status: "awaiting_response" | "accepted" | "alternative_proposed" | "declined" | "confirmed";
+}
 
 export interface InterestedLenderItem {
   responderId: string;
@@ -23,15 +33,15 @@ export interface InterestedLenderItem {
 
 export function RequestLenderPanel({
   requestId,
-  userId,
   isRequester,
   isPending,
   interestedLenders,
   myResponse,
   revealedContactNumber,
+  initialSchedule = null,
 }: {
   requestId: string;
-  userId: string;
+  userId?: string;
   isRequester: boolean;
   isPending: boolean;
   interestedLenders: InterestedLenderItem[];
@@ -41,9 +51,16 @@ export function RequestLenderPanel({
     contactShareConsent: boolean | null;
   } | null;
   revealedContactNumber: string | null;
+  initialSchedule?: HandoverScheduleItem | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [schedule, setSchedule] = React.useState<HandoverScheduleItem | null>(initialSchedule);
+  const [schedDate, setSchedDate] = React.useState(initialSchedule?.proposedDate ?? "");
+  const [schedTime, setSchedTime] = React.useState(initialSchedule?.proposedTime ?? "");
+  const [schedLocation, setSchedLocation] = React.useState(initialSchedule?.meetingLocation ?? "");
+  const [schedNotes, setSchedNotes] = React.useState(initialSchedule?.notes ?? "");
+  const [showAlternativeForm, setShowAlternativeForm] = React.useState(false);
 
   async function submitInterest(response: "interested" | "not_interested") {
     if (busy) return;
@@ -115,6 +132,221 @@ export function RequestLenderPanel({
     }
   }
 
+  async function submitScheduleAction(
+    action: "propose" | "accept" | "decline" | "propose_alternative" | "confirm"
+  ) {
+    if (busy) return;
+    setBusy(`schedule-${action}`);
+    try {
+      const payload =
+        action === "propose" || action === "propose_alternative"
+          ? {
+              action,
+              proposedDate: schedDate,
+              proposedTime: schedTime,
+              meetingLocation: schedLocation,
+              notes: schedNotes,
+            }
+          : { action };
+
+      const res = await fetch(`/api/requests/${requestId}/schedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Could not update handover schedule.");
+        return;
+      }
+      if (data.schedule) {
+        setSchedule({
+          requestId,
+          proposedDate: data.schedule.proposed_date,
+          proposedTime: data.schedule.proposed_time,
+          meetingLocation: data.schedule.meeting_location,
+          notes: data.schedule.notes ?? null,
+          status: data.schedule.status,
+        });
+      }
+      setShowAlternativeForm(false);
+      toast.success("Handover schedule updated!");
+      router.refresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function scheduleStatusLabel(status: HandoverScheduleItem["status"]) {
+    switch (status) {
+      case "awaiting_response":
+        return "Awaiting Response";
+      case "accepted":
+        return "Accepted";
+      case "alternative_proposed":
+        return "Alternative Proposed";
+      case "declined":
+        return "Declined";
+      case "confirmed":
+        return "Confirmed";
+    }
+  }
+
+  function renderScheduleSection(role: "borrower" | "lender") {
+    return (
+      <div className="mt-4 space-y-3 rounded-2xl border border-white/15 bg-white/4 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-bold text-[#F2F0E9]">
+            <Calendar className="h-4 w-4 text-[#B9F12F]" />
+            Private Handover Schedule
+          </p>
+          {schedule && (
+            <StatusPill
+              status={schedule.status === "accepted" || schedule.status === "confirmed" ? "verified" : "pending"}
+              label={scheduleStatusLabel(schedule.status)}
+            />
+          )}
+        </div>
+
+        {schedule && (
+          <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#04141F]/60 p-3 text-xs text-[#F2F0E9]/85">
+            <p className="flex items-center gap-2">
+              <Calendar className="h-3.5 w-3.5 text-[#B9F12F]" />
+              <span>Date: <strong>{schedule.proposedDate}</strong></span>
+            </p>
+            <p className="flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5 text-[#B9F12F]" />
+              <span>Time: <strong>{schedule.proposedTime}</strong></span>
+            </p>
+            <p className="flex items-center gap-2">
+              <MapPin className="h-3.5 w-3.5 text-[#B9F12F]" />
+              <span>Campus Location: <strong>{schedule.meetingLocation}</strong></span>
+            </p>
+            {schedule.notes && (
+              <p className="text-[#F2F0E9]/70">Notes: {schedule.notes}</p>
+            )}
+          </div>
+        )}
+
+        {role === "borrower" && schedule?.status === "alternative_proposed" && (
+          <Button
+            size="sm"
+            variant="primary"
+            loading={busy === "schedule-confirm"}
+            onClick={() => submitScheduleAction("confirm")}
+          >
+            Confirm Final Schedule
+          </Button>
+        )}
+
+        {role === "borrower" && (!schedule || schedule.status === "declined") && (
+          <div className="space-y-3">
+            <p className="text-xs text-[#F2F0E9]/70">
+              Propose a handover date, time, and campus location directly on BORROWBUD.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                label="Handover Date"
+                type="date"
+                value={schedDate}
+                onChange={(e) => setSchedDate(e.target.value)}
+              />
+              <Input
+                label="Time (e.g. 2:30 PM)"
+                value={schedTime}
+                onChange={(e) => setSchedTime(e.target.value)}
+                placeholder="2:30 PM"
+              />
+            </div>
+            <Input
+              label="Campus Meeting Location"
+              value={schedLocation}
+              onChange={(e) => setSchedLocation(e.target.value)}
+              placeholder="Central Library Entrance"
+            />
+            <Input
+              label="Notes (Optional)"
+              value={schedNotes}
+              onChange={(e) => setSchedNotes(e.target.value)}
+              placeholder="I will wear a blue jacket"
+            />
+            <Button
+              size="sm"
+              variant="primary"
+              loading={busy === "schedule-propose"}
+              disabled={!schedDate || !schedTime.trim() || !schedLocation.trim()}
+              onClick={() => submitScheduleAction("propose")}
+            >
+              Send Proposed Schedule
+            </Button>
+          </div>
+        )}
+
+        {role === "lender" && schedule?.status === "awaiting_response" && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              loading={busy === "schedule-accept"}
+              onClick={() => submitScheduleAction("accept")}
+            >
+              Accept Schedule
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowAlternativeForm((v) => !v)}
+            >
+              Propose Alternative
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={busy === "schedule-decline"}
+              onClick={() => submitScheduleAction("decline")}
+            >
+              Decline
+            </Button>
+          </div>
+        )}
+
+        {role === "lender" && showAlternativeForm && (
+          <div className="space-y-3 border-t border-white/10 pt-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                label="Alternative Date"
+                type="date"
+                value={schedDate}
+                onChange={(e) => setSchedDate(e.target.value)}
+              />
+              <Input
+                label="Alternative Time"
+                value={schedTime}
+                onChange={(e) => setSchedTime(e.target.value)}
+                placeholder="4:00 PM"
+              />
+            </div>
+            <Input
+              label="Alternative Campus Location"
+              value={schedLocation}
+              onChange={(e) => setSchedLocation(e.target.value)}
+              placeholder="CSE Block Lobby"
+            />
+            <Button
+              size="sm"
+              variant="primary"
+              loading={busy === "schedule-propose_alternative"}
+              disabled={!schedDate || !schedTime.trim() || !schedLocation.trim()}
+              onClick={() => submitScheduleAction("propose_alternative")}
+            >
+              Send Alternative Schedule
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const selectedLender = interestedLenders.find((l) => l.selectionStatus === "selected");
 
   if (isRequester) {
@@ -160,6 +392,8 @@ export function RequestLenderPanel({
                 {selectedLender.fullName} chose to keep their number private. Coordinate meeting time and handover on BORROWBUD.
               </p>
             )}
+
+            {renderScheduleSection("borrower")}
           </div>
         )}
 
@@ -217,12 +451,15 @@ export function RequestLenderPanel({
             The borrower selected you! Do you consent to share your WhatsApp number?
           </p>
           {myResponse.contactShareConsent !== null ? (
-            <p className="flex items-center gap-1.5 text-xs text-[#B9F12F]">
-              <CheckCircle2 className="h-4 w-4" />
-              {myResponse.contactShareConsent
-                ? "Consent granted: Your number is shared with the borrower."
-                : "Kept private: Coordinate meeting and handover on BORROWBUD."}
-            </p>
+            <>
+              <p className="flex items-center gap-1.5 text-xs text-[#B9F12F]">
+                <CheckCircle2 className="h-4 w-4" />
+                {myResponse.contactShareConsent
+                  ? "Consent granted: Your number is shared with the borrower."
+                  : "Kept private: Coordinate meeting and handover on BORROWBUD."}
+              </p>
+              {renderScheduleSection("lender")}
+            </>
           ) : (
             <div className="flex flex-wrap gap-2">
               <Button

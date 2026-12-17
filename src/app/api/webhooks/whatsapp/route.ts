@@ -366,7 +366,7 @@ export async function POST(request: Request) {
                 body: `${senderProfile.full_name} responded INTERESTED. Open BORROWBUD to review and select your lender.`,
                 link: `/requests/${reqRow.id}`,
               });
-            } else if (!alreadyNotInterested && provider.isConfigured() && spMatch.contact_number) {
+            } else if (!alreadyNotInterested && provider.isBaseConfigured() && spMatch.contact_number) {
               const ackRes = await provider.sendTemplateMessage({
                 toPhone: spMatch.contact_number,
                 templateName: WHATSAPP_TEMPLATE_NOT_INTERESTED,

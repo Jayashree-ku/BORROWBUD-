@@ -30,6 +30,7 @@ export interface WhatsAppSendResult {
 }
 
 export interface WhatsAppProvider {
+  isBaseConfigured(): boolean;
   isConfigured(): boolean;
   getTemplateConfig(): { name: string; languageCode: string };
   sendTemplateMessage(payload: WhatsAppTemplatePayload): Promise<WhatsAppSendResult>;
@@ -67,13 +68,22 @@ export class WhatsAppCloudProvider implements WhatsAppProvider {
     this.languageCode = (config?.languageCode ?? process.env.WHATSAPP_ALERT_TEMPLATE_LANG ?? "en").trim();
   }
 
+  isBaseConfigured(): boolean {
+    return Boolean(this.enabled && this.phoneNumberId && this.accessToken);
+  }
+
   isConfigured(): boolean {
-    return Boolean(
-      this.enabled &&
-        this.phoneNumberId &&
-        this.accessToken &&
-        this.templateName
-    );
+    if (!this.isBaseConfigured() || !this.templateName) {
+      return false;
+    }
+    // Skip pending initial broadcast template while it is IN REVIEW unless explicitly activated
+    if (
+      this.templateName === "borrow_request_alert" &&
+      process.env.WHATSAPP_BROADCAST_TEMPLATE_ACTIVE !== "true"
+    ) {
+      return false;
+    }
+    return true;
   }
 
   getTemplateConfig(): { name: string; languageCode: string } {
@@ -81,10 +91,31 @@ export class WhatsAppCloudProvider implements WhatsAppProvider {
   }
 
   async sendTemplateMessage(payload: WhatsAppTemplatePayload): Promise<WhatsAppSendResult> {
-    if (!this.isConfigured()) {
+    if (!this.isBaseConfigured()) {
       return {
         ok: false,
-        error: "WhatsApp provider disabled: credentials or approved template not configured.",
+        error: "WhatsApp provider disabled: base credentials not configured.",
+        retryable: false,
+      };
+    }
+
+    const templateName = (payload.templateName || this.templateName).trim();
+    const languageCode = (payload.languageCode || this.languageCode || "en").trim();
+    if (!templateName || !languageCode) {
+      return {
+        ok: false,
+        error: "WhatsApp template name or language not configured.",
+        retryable: false,
+      };
+    }
+
+    if (
+      templateName === "borrow_request_alert" &&
+      process.env.WHATSAPP_BROADCAST_TEMPLATE_ACTIVE !== "true"
+    ) {
+      return {
+        ok: false,
+        error: "Broadcast template borrow_request_alert is pending Meta approval.",
         retryable: false,
       };
     }
@@ -139,8 +170,8 @@ export class WhatsAppCloudProvider implements WhatsAppProvider {
             to,
             type: "template",
             template: {
-              name: payload.templateName || this.templateName,
-              language: { code: payload.languageCode || this.languageCode },
+              name: templateName,
+              language: { code: languageCode },
               ...(components.length > 0 ? { components } : {}),
             },
           }),
@@ -174,10 +205,10 @@ export class WhatsAppCloudProvider implements WhatsAppProvider {
   }
 
   async sendInteractiveButtons(payload: WhatsAppInteractiveButtonsPayload): Promise<WhatsAppSendResult> {
-    if (!this.isConfigured()) {
+    if (!this.isBaseConfigured()) {
       return {
         ok: false,
-        error: "WhatsApp provider disabled: credentials or approved template not configured.",
+        error: "WhatsApp provider disabled: base credentials not configured.",
         retryable: false,
       };
     }

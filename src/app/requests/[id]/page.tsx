@@ -14,6 +14,7 @@ import { getNavbarUser } from "@/lib/queries/public";
 import { formatRelativeDate } from "@/lib/utils";
 import {
   RequestLenderPanel,
+  type HandoverScheduleItem,
   type InterestedLenderItem,
 } from "@/components/requests/request-lender-panel";
 
@@ -155,6 +156,26 @@ export default async function BorrowRequestDetailPage({
         response: ownResp.response as "interested" | "not_interested",
         selectionStatus: ownResp.selection_status as "pending" | "selected" | "declined",
         contactShareConsent: ownResp.contact_share_consent,
+      };
+    }
+  }
+
+  let initialSchedule: HandoverScheduleItem | null = null;
+  if (isRequester || myResponse?.selectionStatus === "selected") {
+    const { data: schedRow } = await admin
+      .from("handover_schedules")
+      .select("request_id, proposed_date, proposed_time, meeting_location, notes, status")
+      .eq("request_id", reqRow.id)
+      .maybeSingle();
+
+    if (schedRow) {
+      initialSchedule = {
+        requestId: schedRow.request_id,
+        proposedDate: schedRow.proposed_date,
+        proposedTime: schedRow.proposed_time,
+        meetingLocation: schedRow.meeting_location,
+        notes: schedRow.notes ?? null,
+        status: schedRow.status as HandoverScheduleItem["status"],
       };
     }
   }
@@ -314,12 +335,12 @@ export default async function BorrowRequestDetailPage({
 
         <RequestLenderPanel
           requestId={reqRow.id}
-          userId={userId}
           isRequester={isRequester}
           isPending={isPending}
           interestedLenders={interestedLenders}
           myResponse={myResponse}
           revealedContactNumber={revealedContactNumber}
+          initialSchedule={initialSchedule}
         />
       </main>
 

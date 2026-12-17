@@ -308,6 +308,15 @@ describe("Borrower Request Creation & /campus-requests Workflow", () => {
               }),
             };
           }
+          if (table === "handover_schedules") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: null, error: null }),
+                }),
+              }),
+            };
+          }
           throw new Error(`Unexpected table ${table}`);
         },
       }),
