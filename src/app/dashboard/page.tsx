@@ -37,6 +37,7 @@ export default async function DashboardPage() {
     { data: trustRows },
     { data: announcements },
     { data: activeTxs },
+    { data: myRequests },
     { data: notifications },
   ] = await Promise.all([
     supabase
@@ -57,6 +58,12 @@ export default async function DashboardPage() {
       .or(`owner_id.eq.${userId},borrower_id.eq.${userId}`)
       .in("status", ["active", "return_pending", "overdue"])
       .order("started_at", { ascending: false })
+      .limit(5),
+    supabase
+      .from("borrow_requests")
+      .select("id, status, requested_days, created_at, resources(title)")
+      .eq("requester_id", userId)
+      .order("created_at", { ascending: false })
       .limit(5),
     supabase
       .from("notifications")
@@ -105,8 +112,15 @@ export default async function DashboardPage() {
 
           <div className="flex flex-wrap gap-2.5">
             <Link
-              href="/my-listings/new"
+              href="/requests/new"
               className={buttonVariants({ variant: "primary", size: "md" })}
+            >
+              <Plus className="h-4 w-4" />
+              Request a Resource
+            </Link>
+            <Link
+              href="/my-listings/new"
+              className={buttonVariants({ variant: "outline", size: "md" })}
             >
               <Plus className="h-4 w-4" />
               List Resource
@@ -281,6 +295,58 @@ export default async function DashboardPage() {
             )}
           </GlassCard>
         </div>
+
+        {/* My Borrowing Requests */}
+        <GlassCard>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-lg font-bold text-[#F2F0E9]">
+              <Repeat className="h-5 w-5 text-[#B9F12F]" />
+              My Borrowing Requests
+            </h2>
+            <div className="flex items-center gap-3">
+              <Link href="/requests/new" className="text-xs font-semibold text-[#B9F12F]">
+                + Request a Resource
+              </Link>
+              <Link href="/my-requests?tab=sent" className="text-xs font-semibold text-[#F2F0E9]/70 hover:text-[#B9F12F]">
+                See all
+              </Link>
+            </div>
+          </div>
+
+          {myRequests && myRequests.length > 0 ? (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {myRequests.map((req) => {
+                const resRel = Array.isArray(req.resources) ? req.resources[0] : req.resources;
+                return (
+                  <Link
+                    key={req.id}
+                    href={`/requests/${req.id}`}
+                    className="flex flex-col justify-between rounded-2xl border border-white/10 bg-white/4 p-4 hover:border-[#B9F12F]/40"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-bold text-[#F2F0E9] line-clamp-1">
+                        {resRel?.title ?? "Requested Resource"}
+                      </p>
+                      <StatusPill status={req.status} />
+                    </div>
+                    <p className="mt-2 text-xs text-[#F2F0E9]/65">
+                      {req.requested_days ? `${req.requested_days} day(s)` : "Flexible"} ·{" "}
+                      {formatRelativeDate(req.created_at)}
+                    </p>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-4 rounded-2xl border border-dashed border-white/15 p-5 text-center text-xs text-[#F2F0E9]/60">
+              You haven&apos;t created any borrowing requests yet.{" "}
+              <Link href="/requests/new" className="font-semibold text-[#B9F12F]">
+                Request a Resource
+              </Link>{" "}
+              to notify campus peers.
+            </div>
+          )}
+        </GlassCard>
 
         {/* Shortcut Navigation Cards */}
         <div className="grid gap-4 sm:grid-cols-3">

@@ -166,6 +166,12 @@ export function Navbar({ user }: { user?: NavbarUser | null }) {
           {user ? (
             <div className="flex items-center gap-2">
               <Link
+                href="/requests/new"
+                className={buttonVariants({ variant: "primary", size: "sm" })}
+              >
+                Request Resource
+              </Link>
+              <Link
                 href="/dashboard"
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "sm" }),

@@ -309,7 +309,7 @@ export function MyRequestsClient({
                     </span>
                   </div>
                   <Link
-                    href={`/resources/${req.resourceId}`}
+                    href={`/requests/${req.id}`}
                     className="block text-base font-bold text-[#F2F0E9] hover:text-[#B9F12F]"
                   >
                     {req.resourceTitle}
@@ -320,9 +320,16 @@ export function MyRequestsClient({
                   </p>
                 </div>
 
-                {req.status === "pending" && (
-                  <Button
-                    variant="secondary"
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/requests/${req.id}`}
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                  >
+                    View &amp; Select Lender
+                  </Link>
+                  {req.status === "pending" && (
+                    <Button
+                      variant="secondary"
                     size="sm"
                     loading={busyId === `cancel-${req.id}`}
                     onClick={() =>
@@ -337,6 +344,7 @@ export function MyRequestsClient({
                     Cancel Request
                   </Button>
                 )}
+                </div>
               </GlassCard>
             ))}
           </div>
