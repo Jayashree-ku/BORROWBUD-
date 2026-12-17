@@ -40,7 +40,7 @@ export async function GET() {
     inAppAlertsUpdatedAt: data?.in_app_alerts_updated_at ?? null,
     whatsappOptIn: data?.whatsapp_opt_in ?? false,
     whatsappConsentUpdatedAt: data?.whatsapp_consent_updated_at ?? null,
-    whatsappProviderEnabled: createWhatsAppProvider().isConfigured(),
+    whatsappProviderEnabled: createWhatsAppProvider().isBaseConfigured(),
   });
 }
 
@@ -114,6 +114,7 @@ export async function PUT(request: Request) {
     inAppAlertsUpdatedAt: saved.in_app_alerts_updated_at,
     whatsappOptIn: saved.whatsapp_opt_in,
     whatsappConsentUpdatedAt: saved.whatsapp_consent_updated_at,
-    whatsappProviderEnabled: createWhatsAppProvider().isConfigured(),
+    whatsappProviderEnabled: createWhatsAppProvider().isBaseConfigured(),
   });
 }
+
