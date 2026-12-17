@@ -3,7 +3,10 @@ import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/env";
-import { createWhatsAppProvider } from "@/lib/alerts/whatsapp-provider";
+import {
+  sendOptedInStudentTemplate,
+  WHATSAPP_TEMPLATE_CONTACT_CONSENT,
+} from "@/lib/alerts/whatsapp-templates";
 
 const selectLenderSchema = z.object({
   lenderId: z.string().uuid(),
@@ -109,35 +112,16 @@ export async function POST(
     link: `/requests/${requestId}`,
   });
 
-  // Optionally prompt via WhatsApp if configured & lender explicitly opted in
-  let whatsappPromptSent = false;
-  const provider = createWhatsAppProvider();
-  if (provider.isConfigured()) {
-    const [{ data: pref }, { data: priv }] = await Promise.all([
-      admin
-        .from("notification_preferences")
-        .select("whatsapp_opt_in, whatsapp_consent_updated_at")
-        .eq("user_id", lenderId)
-        .maybeSingle(),
-      admin
-        .from("student_private")
-        .select("contact_number")
-        .eq("student_id", lenderId)
-        .maybeSingle(),
-    ]);
-
-    if (pref?.whatsapp_opt_in && pref.whatsapp_consent_updated_at && priv?.contact_number) {
-      const waRes = await provider.sendInteractiveButtons({
-        toPhone: priv.contact_number,
-        bodyText: `BORROWBUD: The borrower selected you for "${resourceTitle}". Do you consent to share your WhatsApp number with them?`,
-        buttons: [
-          { id: `CONSENT_SHARE:${requestId}`, title: "Yes, share number" },
-          { id: `CONSENT_PRIVATE:${requestId}`, title: "No, keep private" },
-        ],
-      });
-      whatsappPromptSent = waRes.ok;
-    }
-  }
+  // Prompt selected lender via approved borrowbud_contact_consent template if configured & opted in
+  const whatsappPromptSent = await sendOptedInStudentTemplate({
+    admin,
+    studentId: lenderId,
+    templateName: WHATSAPP_TEMPLATE_CONTACT_CONSENT,
+    quickReplyPayloads: [
+      `CONSENT_SHARE:${requestId}`,
+      `CONSENT_PRIVATE:${requestId}`,
+    ],
+  });
 
   return NextResponse.json({ ok: true, lenderId, whatsappPromptSent });
 }

@@ -3,6 +3,10 @@ import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/env";
+import {
+  sendOptedInStudentTemplate,
+  WHATSAPP_TEMPLATE_COORDINATION_UPDATE,
+} from "@/lib/alerts/whatsapp-templates";
 
 const consentSchema = z.object({
   consent: z.boolean(),
@@ -74,6 +78,14 @@ export async function POST(
         : `${lenderName} kept their phone number private. Coordinate handover on BORROWBUD.`,
       link: `/requests/${requestId}`,
     });
+
+    if (!parsed.data.consent) {
+      await sendOptedInStudentTemplate({
+        admin,
+        studentId: reqRow.requester_id,
+        templateName: WHATSAPP_TEMPLATE_COORDINATION_UPDATE,
+      });
+    }
   }
 
   return NextResponse.json({ ok: true, consent: parsed.data.consent });

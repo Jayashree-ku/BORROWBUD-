@@ -2,6 +2,12 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/env";
+import { createWhatsAppProvider } from "@/lib/alerts/whatsapp-provider";
+import {
+  sendOptedInStudentTemplate,
+  WHATSAPP_TEMPLATE_COORDINATION_UPDATE,
+  WHATSAPP_TEMPLATE_NOT_INTERESTED,
+} from "@/lib/alerts/whatsapp-templates";
 
 interface WhatsAppStatusError {
   code?: number;
@@ -166,6 +172,7 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
+  const provider = createWhatsAppProvider();
   let processedStatuses = 0;
   let processedResponses = 0;
   let updated = 0;
@@ -282,7 +289,7 @@ export async function POST(request: Request) {
           // Validate sender against active student with explicit WhatsApp opt-in
           const { data: spMatch, error: spErr } = await admin
             .from("student_private")
-            .select("student_id")
+            .select("student_id, contact_number")
             .in("contact_number", candidates)
             .limit(1)
             .maybeSingle();
@@ -325,6 +332,18 @@ export async function POST(request: Request) {
             if (reqRow.status !== "pending" || reqRow.requester_id === senderId) continue;
 
             const responseVal = parsed.action === "INTERESTED" ? "interested" : "not_interested";
+
+            let alreadyNotInterested = false;
+            if (responseVal === "not_interested") {
+              const { data: priorResp } = await admin
+                .from("request_lender_responses")
+                .select("response")
+                .eq("request_id", reqRow.id)
+                .eq("responder_id", senderId)
+                .maybeSingle();
+              alreadyNotInterested = priorResp?.response === "not_interested";
+            }
+
             const { error: respErr } = await admin.from("request_lender_responses").upsert(
               {
                 request_id: reqRow.id,
@@ -347,6 +366,19 @@ export async function POST(request: Request) {
                 body: `${senderProfile.full_name} responded INTERESTED. Open BORROWBUD to review and select your lender.`,
                 link: `/requests/${reqRow.id}`,
               });
+            } else if (!alreadyNotInterested && provider.isConfigured() && spMatch.contact_number) {
+              const ackRes = await provider.sendTemplateMessage({
+                toPhone: spMatch.contact_number,
+                templateName: WHATSAPP_TEMPLATE_NOT_INTERESTED,
+                languageCode: "en",
+                bodyParams: [],
+              });
+              if (!ackRes.ok) {
+                console.error("[whatsapp-webhook] Failed to send not-interested acknowledgement", {
+                  requestId: reqRow.id,
+                  error: ackRes.error ?? "Unknown error",
+                });
+              }
             }
           } else {
             // CONSENT_SHARE or CONSENT_PRIVATE
@@ -379,6 +411,15 @@ export async function POST(request: Request) {
                 : `${senderProfile.full_name} kept their phone number private. Coordinate handover on BORROWBUD.`,
               link: `/requests/${reqRow.id}`,
             });
+
+            if (!consentGranted) {
+              await sendOptedInStudentTemplate({
+                admin,
+                studentId: reqRow.requester_id,
+                templateName: WHATSAPP_TEMPLATE_COORDINATION_UPDATE,
+                provider,
+              });
+            }
           }
         }
       }

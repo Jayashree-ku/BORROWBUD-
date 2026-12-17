@@ -94,12 +94,14 @@ export class WhatsAppCloudProvider implements WhatsAppProvider {
       return { ok: false, error: "Invalid recipient phone number format.", retryable: false };
     }
 
-    const components: Array<Record<string, unknown>> = [
-      {
+    const components: Array<Record<string, unknown>> = [];
+
+    if (payload.bodyParams.length > 0) {
+      components.push({
         type: "body",
         parameters: payload.bodyParams.map((text) => ({ type: "text", text })),
-      },
-    ];
+      });
+    }
 
     if (payload.buttonUrlSuffix) {
       components.push({
@@ -139,7 +141,7 @@ export class WhatsAppCloudProvider implements WhatsAppProvider {
             template: {
               name: payload.templateName || this.templateName,
               language: { code: payload.languageCode || this.languageCode },
-              components,
+              ...(components.length > 0 ? { components } : {}),
             },
           }),
         }
