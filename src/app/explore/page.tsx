@@ -54,6 +54,7 @@ export default async function ExplorePage({
       )
       .neq("status", "removed")
       .neq("status", "suspended")
+      .neq("sharing_type", "borrow")
       .eq("owner.status", "active");
 
     if (availability === "available") {

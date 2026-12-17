@@ -5,6 +5,7 @@ import { env, isSupabaseConfigured } from "@/lib/env";
 const PROTECTED_PREFIXES = [
   "/dashboard",
   "/borrow-lend",
+  "/campus-requests",
   "/my-listings",
   "/my-requests",
   "/requests",

@@ -33,6 +33,7 @@ export interface NavbarUser {
 const PUBLIC_NAV = [
   { href: "/", label: "Home" },
   { href: "/explore", label: "Explore Resources" },
+  { href: "/campus-requests", label: "Campus Requests" },
   { href: "/services", label: "Student Services" },
   { href: "/about", label: "About" },
   { href: "/contact", label: "Contact" },

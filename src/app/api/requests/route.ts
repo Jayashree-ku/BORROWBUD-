@@ -55,6 +55,9 @@ export async function POST(request: Request) {
       .insert({
         resource_id: d.resourceId,
         requester_id: user.id,
+        description: d.description,
+        reason: d.reason,
+        required_date: d.requiredDate,
         message: formattedMessage,
         requested_days: requestedDays,
       })
@@ -73,34 +76,32 @@ export async function POST(request: Request) {
     });
   }
 
-  // Fallback when no existing catalog listing is selected:
-  // Create a 'borrow' (wanted) resource listing using the existing resources table.
-  const { data: resRow, error: resErr } = await supabase
-    .from("resources")
+  // Non-catalog resource request: insert directly into borrow_requests (resource_id = null)
+  // so it appears on /campus-requests and triggers Campus Alerts, NEVER as a catalog listing.
+  const { data: reqRow, error: reqErr } = await supabase
+    .from("borrow_requests")
     .insert({
-      owner_id: user.id,
+      resource_id: null,
+      requester_id: user.id,
+      requested_title: d.resourceName,
       category_id: d.categoryId ?? 8,
-      title: d.resourceName,
-      description: `${d.description}\n\nReason: ${d.reason}\nNeeded by: ${d.requiredDate}`.slice(
-        0,
-        2000
-      ),
-      condition: "good",
-      sharing_type: "borrow",
-      status: "available",
-      max_loan_days: requestedDays,
+      description: d.description,
+      reason: d.reason,
+      required_date: d.requiredDate,
+      message: formattedMessage,
+      requested_days: requestedDays,
     })
     .select("id")
     .single();
 
-  if (resErr) {
-    return NextResponse.json({ error: resErr.message }, { status: 400 });
+  if (reqErr) {
+    return NextResponse.json({ error: reqErr.message }, { status: 400 });
   }
 
   return NextResponse.json({
     ok: true,
-    kind: "wanted_listing",
-    resourceId: resRow.id,
-    redirectTo: `/resources/${resRow.id}`,
+    kind: "campus_request",
+    requestId: reqRow.id,
+    redirectTo: `/requests/${reqRow.id}`,
   });
 }

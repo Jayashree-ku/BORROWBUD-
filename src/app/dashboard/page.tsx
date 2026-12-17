@@ -61,7 +61,7 @@ export default async function DashboardPage() {
       .limit(5),
     supabase
       .from("borrow_requests")
-      .select("id, status, requested_days, created_at, resources(title)")
+      .select("id, status, requested_title, requested_days, created_at, resources(title)")
       .eq("requester_id", userId)
       .order("created_at", { ascending: false })
       .limit(5),
@@ -325,7 +325,7 @@ export default async function DashboardPage() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-bold text-[#F2F0E9] line-clamp-1">
-                        {resRel?.title ?? "Requested Resource"}
+                        {req.requested_title || resRel?.title || "Requested Resource"}
                       </p>
                       <StatusPill status={req.status} />
                     </div>

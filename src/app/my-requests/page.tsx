@@ -29,7 +29,7 @@ export default async function MyRequestsPage({
       .from("borrow_requests")
       .select(
         `
-        id, resource_id, requester_id, offered_resource_id, message, requested_days, status, created_at,
+        id, resource_id, requester_id, offered_resource_id, requested_title, message, requested_days, status, created_at,
         resource:resources!borrow_requests_resource_id_fkey(id, title, owner_id, sharing_type),
         offered:resources!borrow_requests_offered_resource_id_fkey(title),
         requester:public_profiles!borrow_requests_requester_id_fkey(id, full_name, branch_code)
@@ -80,25 +80,24 @@ export default async function MyRequestsPage({
     const res = Array.isArray(r.resource) ? r.resource[0] : r.resource;
     const offered = Array.isArray(r.offered) ? r.offered[0] : r.offered;
     const reqProfile = Array.isArray(r.requester) ? r.requester[0] : r.requester;
-    if (!res) continue;
 
     if (r.requester_id === userId) {
-      const own = ownerMap.get(res.owner_id);
+      const own = res ? ownerMap.get(res.owner_id) : undefined;
       sent.push({
         id: r.id,
-        resourceId: res.id,
-        resourceTitle: res.title,
-        sharingType: res.sharing_type,
+        resourceId: res?.id ?? "",
+        resourceTitle: r.requested_title || res?.title || "Campus Resource Request",
+        sharingType: res?.sharing_type ?? "borrow",
         offeredTitle: offered?.title ?? null,
-        peerId: res.owner_id,
-        peerName: own?.full_name ?? "Owner",
-        peerBranch: own?.branch_code ?? "SNPSU",
+        peerId: res?.owner_id ?? "",
+        peerName: res ? own?.full_name ?? "Owner" : "Campus Peers",
+        peerBranch: res ? own?.branch_code ?? "SNPSU" : "All Branches",
         message: r.message,
         requestedDays: r.requested_days,
         status: r.status,
         createdAt: r.created_at,
       });
-    } else if (res.owner_id === userId) {
+    } else if (res && res.owner_id === userId) {
       received.push({
         id: r.id,
         resourceId: res.id,

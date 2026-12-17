@@ -40,6 +40,8 @@ export default async function BorrowRequestDetailPage({
     .select(
       `
       id, status, message, requested_days, created_at, responded_at, resource_id, requester_id,
+      requested_title, category_id, description, reason, required_date,
+      category:categories(name),
       resources(id, title, description, condition, sharing_type, status, owner_id, categories(name))
       `
     )
@@ -71,11 +73,14 @@ export default async function BorrowRequestDetailPage({
   }
 
   const resource = Array.isArray(reqRow.resources) ? reqRow.resources[0] : reqRow.resources;
-  const category = resource
+  const directCategory = Array.isArray(reqRow.category) ? reqRow.category[0] : reqRow.category;
+  const resCategory = resource
     ? Array.isArray(resource.categories)
       ? resource.categories[0]
       : resource.categories
     : null;
+  const categoryName = directCategory?.name ?? resCategory?.name ?? null;
+  const displayTitle = reqRow.requested_title || resource?.title || "Requested Resource";
 
   // Fetch safe public profile only (never SRN, phone, or email)
   const { data: requester } = await admin
@@ -87,7 +92,7 @@ export default async function BorrowRequestDetailPage({
   const isOwner = resource?.owner_id === userId;
   const isRequester = reqRow.requester_id === userId;
   const isPending = reqRow.status === "pending";
-  const isResourceAvailable = resource?.status === "available";
+  const isResourceAvailable = !reqRow.resource_id || resource?.status === "available";
 
   // Fetch interested lenders (for borrower) or own response (for peer lender)
   let interestedLenders: InterestedLenderItem[] = [];
@@ -153,9 +158,9 @@ export default async function BorrowRequestDetailPage({
 
       <main className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div>
-          <Link href="/explore" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <Link href="/campus-requests" className={buttonVariants({ variant: "ghost", size: "sm" })}>
             <ArrowLeft className="h-4 w-4" />
-            Back to Explore
+            Back to Campus Requests
           </Link>
         </div>
 
@@ -166,10 +171,10 @@ export default async function BorrowRequestDetailPage({
                 Campus Borrowing Request
               </p>
               <h1 className="text-2xl font-extrabold text-[#F2F0E9]">
-                {resource?.title ?? "Requested Resource"}
+                {displayTitle}
               </h1>
-              {category?.name && (
-                <p className="text-xs text-[#F2F0E9]/60">{category.name}</p>
+              {categoryName && (
+                <p className="text-xs text-[#F2F0E9]/60">{categoryName}</p>
               )}
             </div>
             <StatusPill status={reqRow.status} />
@@ -227,11 +232,19 @@ export default async function BorrowRequestDetailPage({
               <div className="flex items-center gap-2 text-xs text-[#F2F0E9]/85">
                 <Calendar className="h-3.5 w-3.5 text-[#B9F12F]" />
                 <span>
-                  {reqRow.requested_days
-                    ? `Requested for ${reqRow.requested_days} day(s)`
-                    : "Standard handover"}
+                  {reqRow.required_date
+                    ? `Required by ${reqRow.required_date}`
+                    : reqRow.requested_days
+                      ? `Requested for ${reqRow.requested_days} day(s)`
+                      : "Standard handover"}
                 </span>
               </div>
+              {reqRow.reason && (
+                <p className="text-xs text-[#F2F0E9]/80">
+                  <span className="font-semibold text-[#F2F0E9]/60">Reason: </span>
+                  {reqRow.reason}
+                </p>
+              )}
               <div className="flex items-center gap-2 text-xs text-[#F2F0E9]/65">
                 <Package className="h-3.5 w-3.5 text-[#B9F12F]" />
                 <span>Posted {formatRelativeDate(reqRow.created_at)}</span>
